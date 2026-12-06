@@ -246,7 +246,7 @@ function stHTML(it){switch(it.status){
   case'reading':return'<div class="st">Leyendo…</div>';
   case'error':return'<div class="st bad">No pude leer este archivo. Puede estar dañado o en un formato que el navegador no reconoce.</div>';
   case'converting':return'<div class="st">Convirtiendo… 0%</div>';
-  case'failed':return`<div class="st bad">${esc(it.err||'Falló la conversión.')}</div>`;
+  case'failed':return`<div class="st bad">${esc(it.err||'Falló la conversión.')}</div>${it.detail?`<div class="meta">Detalle técnico: ${esc(it.detail)}</div>`:''}`;
   case'canceled':return'<div class="st bad">Cancelado.</div>';
   case'done':return`<div class="st good">Hecho: ${esc(it.result.name)} · ${fmtB(it.result.blob.size)}${esc(it.result.note||'')}</div>`;
   default:return''}}
@@ -317,18 +317,26 @@ function limiter(g){return s=>{const n=s.numberOfFrames,ch=s.numberOfChannels,bu
   return new M.AudioSample({data:buf,format:'f32-planar',numberOfChannels:ch,sampleRate:s.sampleRate,timestamp:s.timestamp})}}
 function outName(it,p){const base=it.file.name.replace(/\.[^.]+$/,'').replace(/[^\p{L}\p{N} ._-]+/gu,' ').trim()||'video';return `${base}${p.suf}.${p.ext}`}
 
-async function convertOne(it,onP){const p=PRE[preset],q=$('#q').value,info=it.info,tr=trim();
-  if(p.kind==='audio'&&!info.hasA)throw{user:'Este archivo no tiene audio.'};
+/* Modo compatible: pasa cada cuadro por un lienzo común (8 bits, sin HDR) para encoders que no aceptan el video del celu tal cual */
+function to8bit(){let c=null,x=null;return s=>{const w=s.displayWidth,h=s.displayHeight;
+  if(!c||c.width!==w||c.height!==h){c=new OffscreenCanvas(w,h);x=c.getContext('2d',{alpha:false})}
+  s.draw(x,0,0,w,h);return new M.VideoSample(c,{timestamp:s.timestamp,duration:s.duration})}}
+async function convertOne(it,onP,mode=0){const p=PRE[preset],q=$('#q').value,info=it.info,tr=trim();
+  if(p.kind==='audio'&&!info.hasA)throw{user:'Este archivo no tiene audio.',final:true};
   if(p.fmt==='mp3')await needMp3();
   const input=new M.Input({source:new M.BlobSource(it.file),formats:M.ALL_FORMATS});
   try{const format=p.fmt==='mp3'?new M.Mp3OutputFormat():p.fmt==='webm'?new M.WebMOutputFormat():new M.Mp4OutputFormat({fastStart:'in-memory'});
     const output=new M.Output({format,target:new M.BufferTarget()});
     const video={},audio={},full={w:info.w,h:info.h};
     if(p.kind==='audio')video.discard=true;
-    else{const d=dims(info),changed=d&&(d.w!==info.w||d.h!==info.h);
+    else{let d=dims(info);
+      if(mode>=2&&d&&Math.min(d.w,d.h)>720){const k=720/Math.min(d.w,d.h);d={w:even(d.w*k),h:even(d.h*k)}}
+      const changed=d&&(d.w!==info.w||d.h!==info.h);
       if(changed){video.width=d.w;video.height=d.h;video.fit='contain'}
       if(q!=='orig')video.bitrate=vbr(info,d||full,q);
-      if(p.fmt==='mp4'&&info.hasV&&(changed||q!=='orig'||info.vc!=='avc')&&await M.canEncodeVideo('avc')){video.codec='avc';if(!video.bitrate)video.bitrate=vbr(info,d||full,'high')}
+      if(p.fmt==='mp4'&&info.hasV&&(changed||q!=='orig'||info.vc!=='avc'||mode)&&await M.canEncodeVideo('avc')){video.codec='avc';if(!video.bitrate)video.bitrate=vbr(info,d||full,'high')}
+      if(mode&&info.hasV){video.process=to8bit();video.processedWidth=(d||full).w;video.processedHeight=(d||full).h;if(!video.bitrate)video.bitrate=vbr(info,d||full,'high')}
+      if(mode>=2)video.hardwareAcceleration='prefer-software';
       if($('#mute').checked)audio.discard=true}
     const vol=$('#vol').value;peak=0;
     if(!audio.discard&&info.hasA){
@@ -342,6 +350,7 @@ async function convertOne(it,onP){const p=PRE[preset],q=$('#q').value,info=it.in
     conv.onProgress=onP;await conv.execute();
     const blob=new Blob([output.target.buffer],{type:MIME[p.fmt]}),name=outName(it,p);
     let note=lost.some(x=>x.track?.type==='audio')?' · el audio no se pudo pasar en este aparato':'';
+    if(mode)note+=mode>=2?' · hecho en modo compatible a 720p':' · hecho en modo compatible';
     try{const oi=new M.Input({source:new M.BlobSource(blob),formats:M.ALL_FORMATS});const t=await oi.getPrimaryAudioTrack();
       if(t)note+=` · audio ${String(t.codec).toUpperCase()}${audio.codec||audio.bitrate?'':' copiado sin cambios'}`;try{oi.dispose?.()}catch{}}catch{}
     if(audio.process&&peak>0){const db=20*Math.log10(peak);note+=db>-0.3?` · el original llegaba al máximo (${db.toFixed(1)} dB), el limitador lo dejó bajo −1 dB`:` · picos del original ${db.toFixed(1)} dB`}
@@ -363,11 +372,16 @@ async function run(){if(busy)return;let todo=pending();
       it.status='converting';dropResult(it);renderItem(it);
       $('#runFile').textContent=todo.length>1?`Archivo ${k+1} de ${todo.length}: ${it.file.name}`:it.file.name;
       const st=()=>document.querySelector(`.it[data-id="${it.id}"] .st`);
-      try{it.result=await convertOne(it,v=>{const all=(doneDur+v*dur(it))/total,el=(performance.now()-t0)/1000;
-          setRun(all,all>.02?`Faltan unos ${fmtT(el*(1-all)/all)}`:'Calculando tiempo…');const s=st();if(s)s.textContent=`Convirtiendo… ${Math.round(v*100)}%`});
-        it.status='done'}
-      catch(e){if(e?.name==='ConversionCanceledError'||(M?.ConversionCanceledError&&e instanceof M.ConversionCanceledError)||stop){it.status='canceled';stop=true}
-        else{it.status='failed';it.err=e?.user||'Falló la conversión. Probá con calidad Media o tamaño 720p; si es muy grande, recortalo en partes.'}}
+      const lbl=['Convirtiendo','Reintentando en modo compatible','Último intento: modo compatible a 720p'];
+      for(let mode=0;mode<3;mode++){
+        try{it.result=await convertOne(it,v=>{const all=(doneDur+v*dur(it))/total,el=(performance.now()-t0)/1000;
+            setRun(all,all>.02?`Faltan unos ${fmtT(el*(1-all)/all)}`:'Calculando tiempo…');const s=st();if(s)s.textContent=`${lbl[mode]}… ${Math.round(v*100)}%`},mode);
+          it.status='done';it.err=it.detail=null;break}
+        catch(e){console.error('Conversión, intento',mode+1,e);
+          if(e?.name==='ConversionCanceledError'||(M?.ConversionCanceledError&&e instanceof M.ConversionCanceledError)||stop){it.status='canceled';stop=true;break}
+          const msg=String(e?.message||e||'').slice(0,180);
+          if(e?.final||mode===2||!it.info.hasV||PRE[preset].kind==='audio'){it.status='failed';it.err=e?.user||'No se pudo convertir ni en modo compatible.';it.detail=e?.user?'':msg;break}
+          it.detail=msg;const s=st();if(s)s.textContent=`${lbl[mode+1]}…`}}
       doneDur+=dur(it);renderItem(it)}
   }catch{say('No pude cargar el motor de conversión.')}
   finally{busy=false;conv=null;show($('#run'),false);try{await wake?.release()}catch{}wake=null;render();upd();
