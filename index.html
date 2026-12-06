@@ -1,0 +1,340 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Conversor de video</title>
+<meta name="theme-color" content="#121418">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;700&family=Barlow:wght@400;500;600&display=swap">
+<style>
+/* VOICE: herramienta de trabajo, directa, como una mesa de edición
+   IDEA: la línea de tiempo de un editor de video, con el clip sobre la pista y el cabezal rojo de grabación
+   PICTURE: el clip cargado como tira de película; la barra de avance es la pista con su cabezal y un timecode grande
+   COLOUR and TYPE: grafito / papel, rojo de luz REC como acento, azul acero de apoyo; Barlow Condensed + Barlow
+   LAYOUT: una columna de celular: archivo, qué hacer, ajustes, convertir, resultado */
+:root{color-scheme:light dark;--bg:light-dark(#f2f0eb,#121418);--panel:light-dark(#fff,#1b1e24);--ink:light-dark(#15171b,#ecebe6);--mute:light-dark(#5b6068,#9da3ab);--line:light-dark(#d9d5cc,#2d3139);--rec:#e3342f;--steel:light-dark(#2d5b88,#86aedb);--chip:light-dark(#ebe8e1,#23272e)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Barlow,system-ui,sans-serif;overflow-x:clip}
+h1,h2,.tc{font-family:"Barlow Condensed",Barlow,sans-serif;font-weight:700;line-height:1.05;margin:0}
+.wrap{max-width:640px;margin:0 auto;padding:20px 16px 48px}
+button,select,input{font:inherit;font-size:16px;color:inherit}
+button:focus-visible,select:focus-visible,input:focus-visible,label:focus-within{outline:3px solid var(--steel);outline-offset:2px}
+.hide{display:none!important}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<style>
+header{display:flex;align-items:center;gap:12px;margin-bottom:6px}
+.tally{width:14px;height:14px;border-radius:50%;background:var(--rec);box-shadow:0 0 0 4px color-mix(in srgb,var(--rec) 22%,transparent);flex:none}
+h1{font-size:clamp(32px,8vw,44px);text-wrap:balance}
+.lead{color:var(--mute);margin:0 0 18px}
+#engine{font-size:14px;color:var(--mute);margin:0 0 16px}
+#engine.bad{color:var(--rec)}
+</style>
+<header><span class="tally" aria-hidden="true"></span><h1>Conversor de video</h1></header>
+<p class="lead">Elegí un video o audio del celu o la tablet, decí qué querés sacar y listo. Todo se hace en el aparato: no se sube nada a internet.</p>
+<p id="engine">Preparando el motor de conversión…</p>
+
+<style>
+.clip{display:block;position:relative;border-radius:14px;background:var(--panel);border:1px solid var(--line);padding:22px 16px;cursor:pointer;overflow:hidden}
+.clip::before,.clip::after{content:"";position:absolute;left:0;right:0;height:10px;background:repeating-linear-gradient(90deg,transparent 0 10px,var(--line) 10px 22px)}
+.clip::before{top:0}.clip::after{bottom:0}
+.clip input{position:absolute;opacity:0;width:1px;height:1px}
+.drop{display:flex;align-items:center;gap:14px;min-height:120px}
+.drop svg{flex:none}
+.drop b{font-size:20px;display:block}
+.drop span{color:var(--mute);font-size:15px}
+.clip.over{border-color:var(--steel)}
+.loaded{display:grid;grid-template-columns:120px minmax(0,1fr);gap:14px;align-items:center;margin-top:12px}
+.loaded video{width:120px;height:80px;object-fit:cover;border-radius:8px;background:#000}
+.fname{font-weight:600;overflow-wrap:anywhere}
+.meta{color:var(--mute);font-size:14px}
+.meta span{white-space:nowrap}
+.change{font-size:14px;color:var(--steel);text-decoration:underline}
+</style>
+<label class="clip" id="clip">
+  <input type="file" id="file" accept="video/*,audio/*,.mkv,.mov,.avi,.webm,.mp4,.m4a,.mp3,.wav,.flac,.ogg">
+  <div class="drop" id="dropMsg">
+    <svg width="56" height="56" viewBox="0 0 56 56" aria-hidden="true"><rect x="4" y="10" width="48" height="36" rx="6" fill="none" stroke="currentColor" stroke-width="3"/><path d="M23 19v18l15-9z" fill="var(--rec)"/></svg>
+    <div><b>Elegir archivo</b><span>Video (MP4, MOV, MKV, WebM, AVI) o audio</span></div>
+  </div>
+  <div class="loaded hide" id="loaded">
+    <video id="thumb" muted playsinline preload="metadata"></video>
+    <div><div class="fname" id="fname"></div><div class="meta" id="fmeta"></div><span class="change">Cambiar archivo</span></div>
+  </div>
+</label>
+
+<style>
+h2{font-size:26px;margin:28px 0 10px}
+.presets{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.pre{display:flex;flex-direction:column;gap:2px;text-align:left;min-height:76px;padding:12px 14px;border-radius:12px;border:1.5px solid var(--line);background:var(--panel);cursor:pointer}
+.pre b{font-size:17px}.pre small{font-size:14px;color:var(--mute);line-height:1.35}
+.pre[aria-pressed=true]{border-color:var(--rec);box-shadow:inset 4px 0 0 var(--rec)}
+@media(max-width:380px){.presets{grid-template-columns:minmax(0,1fr)}}
+</style>
+<h2>¿Qué querés hacer?</h2>
+<div class="presets" id="presets"></div>
+
+<style>
+.set{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px 12px;margin-top:16px;padding:16px;border-radius:12px;background:var(--chip)}
+.f{display:flex;flex-direction:column;gap:4px;font-size:14px;color:var(--mute)}
+.f select,.f input[type=text]{min-height:44px;padding:8px 10px;border-radius:8px;border:1px solid var(--line);background:var(--panel)}
+.full{grid-column:1/-1}
+.chk{flex-direction:row;align-items:center;gap:10px;min-height:44px;color:var(--ink);font-size:16px}
+.chk input{width:22px;height:22px;accent-color:var(--rec)}
+.mmss{display:flex;align-items:center;gap:6px}
+.mmss input{flex:1 1 0;width:100%;min-height:44px;padding:8px;border-radius:8px;border:1px solid var(--line);background:var(--panel);text-align:center}
+.mmss span{flex:none;font-size:13px}
+@media(max-width:420px){.trim{grid-column:1/-1}}
+#est{grid-column:1/-1;margin:0;font-size:15px;color:var(--ink)}
+#trimErr{color:var(--rec)}
+</style>
+<div class="set" id="settings">
+  <label class="f" id="resWrap">Tamaño de imagen
+    <select id="res"><option value="orig">Igual al original</option><option value="1080">1080p (Full HD)</option><option value="720">720p (HD)</option><option value="480">480p (liviano)</option></select>
+  </label>
+  <label class="f">Calidad
+    <select id="q"><option value="orig">Original (sin recomprimir si se puede)</option><option value="high">Alta</option><option value="med">Media</option><option value="low">Baja (pesa poco)</option></select>
+  </label>
+  <div class="f trim">Recortar desde
+    <div class="mmss"><input type="text" id="fromM" inputmode="numeric" placeholder="0" autocomplete="off" aria-label="Desde, minutos"><span>min</span><input type="text" id="fromS" inputmode="decimal" placeholder="0" autocomplete="off" aria-label="Desde, segundos"><span>seg</span></div>
+  </div>
+  <div class="f trim">hasta
+    <div class="mmss"><input type="text" id="toM" inputmode="numeric" placeholder="–" autocomplete="off" aria-label="Hasta, minutos"><span>min</span><input type="text" id="toS" inputmode="decimal" placeholder="–" autocomplete="off" aria-label="Hasta, segundos"><span>seg</span></div>
+  </div>
+  <label class="f chk full" id="muteWrap"><input type="checkbox" id="mute"> Sacarle el audio al video</label>
+  <label class="f full" id="volWrap">Volumen del audio
+    <select id="vol"><option value="safe">Evitar saturación (limitador a −1 dB)</option><option value="-3">Bajar 3 dB + limitador</option><option value="-6">Bajar 6 dB + limitador</option><option value="0">Igual al original, sin tocar</option></select>
+  </label>
+  <p id="est"></p>
+</div>
+
+<style>
+.go{width:100%;min-height:56px;margin-top:18px;border:0;border-radius:12px;background:var(--rec);color:#fff;font-weight:600;font-size:18px;cursor:pointer}
+.go:disabled{opacity:.45;cursor:not-allowed}
+.run{margin-top:18px;padding:18px 16px;border-radius:14px;background:var(--panel);border:1px solid var(--line)}
+.tc{font-size:clamp(44px,14vw,64px);font-variant-numeric:tabular-nums}
+.runrow{display:flex;justify-content:space-between;align-items:end;gap:12px;flex-wrap:wrap}
+.eta{color:var(--mute);font-size:15px;text-align:right}
+.track{position:relative;height:34px;margin:14px 0 12px;border-radius:6px;background:repeating-linear-gradient(90deg,var(--chip) 0 calc(10% - 2px),var(--line) calc(10% - 2px) 10%)}
+.fill{position:absolute;inset:0 auto 0 0;width:0;border-radius:6px 0 0 6px;background:color-mix(in srgb,var(--steel) 55%,transparent)}
+.head{position:absolute;top:-6px;bottom:-6px;left:0;width:3px;background:var(--rec);border-radius:2px;transform:translateX(-1px)}
+.head::before{content:"";position:absolute;top:-4px;left:-5px;border:6.5px solid transparent;border-top:8px solid var(--rec)}
+.ghost{min-height:44px;padding:8px 16px;border-radius:10px;border:1.5px solid var(--line);background:transparent;cursor:pointer}
+#runNote{font-size:14px;color:var(--mute);margin:8px 0 0}
+#msg{margin:14px 0 0;padding:12px 14px;border-radius:10px;background:color-mix(in srgb,var(--rec) 12%,var(--panel));border:1px solid color-mix(in srgb,var(--rec) 40%,transparent)}
+</style>
+<button class="go" id="go" disabled>Convertir</button>
+<p id="msg" class="hide" role="alert"></p>
+<div class="run hide" id="run" aria-live="polite">
+  <div class="runrow"><div class="tc" id="pct">0%</div><div class="eta" id="eta">Arrancando…</div></div>
+  <div class="track"><div class="fill" id="fill"></div><div class="head" id="head"></div></div>
+  <button class="ghost" id="cancel">Cancelar</button>
+  <p id="runNote">Dejá la pantalla prendida y esta página abierta hasta que termine.</p>
+</div>
+
+<style>
+.res{margin-top:18px;padding:18px 16px;border-radius:14px;background:var(--panel);border:2px solid var(--steel)}
+.res h2{margin:0 0 10px}
+.res video,.res audio{width:100%;border-radius:10px;background:#000;max-height:46vh}
+.res audio{background:transparent}
+.cmp{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:14px 0}
+.cmp div{padding:10px;border-radius:10px;background:var(--chip)}
+.cmp small{display:block;color:var(--mute);font-size:13px}
+.cmp b{font-family:"Barlow Condensed",sans-serif;font-size:24px;white-space:nowrap}
+.btns{display:flex;gap:10px;flex-wrap:wrap}
+.save{flex:1 1 200px;min-height:52px;border:0;border-radius:12px;background:var(--steel);color:light-dark(#fff,#0f1720);font-weight:600;font-size:17px;cursor:pointer}
+#saveNote{font-size:15px;margin:10px 0 0;color:var(--mute)}
+.foot{margin-top:32px;font-size:14px;color:var(--mute)}
+</style>
+<div class="res hide" id="res2">
+  <h2 id="resTitle">Listo</h2>
+  <div id="player"></div>
+  <div class="cmp"><div><small>Antes</small><b id="szIn"></b></div><div><small>Ahora</small><b id="szOut"></b></div><div><small>Tardó</small><b id="took"></b></div></div>
+  <div class="btns"><button class="save" id="save">Guardar archivo</button><button class="ghost hide" id="share">Compartir</button><button class="ghost" id="again">Convertir otro</button></div>
+  <p id="saveNote"></p>
+</div>
+
+<p class="foot">Funciona mejor en Chrome. Los videos largos o en 4K pueden tardar varios minutos en un celular; con la calidad en "Original" y un archivo que ya es H.264, pasar a MP4 es casi instantáneo.</p>
+</div>
+
+<script type="module">
+{
+const $=s=>document.querySelector(s);
+const MB='https://cdn.jsdelivr.net/npm/mediabunny@1.61.2/+esm';
+const MP3='https://cdn.jsdelivr.net/npm/@mediabunny/mp3-encoder@1.61.3/+esm';
+const PRE={
+  mp4:{t:'Pasar a MP4',d:'Para el playout o cualquier reproductor',kind:'video',fmt:'mp4',ext:'mp4',res:'orig',q:'orig',suf:''},
+  wa:{t:'Achicar',d:'Pesa menos, para WhatsApp o mandar',kind:'video',fmt:'mp4',ext:'mp4',res:'720',q:'med',suf:' chico'},
+  mp3:{t:'Sacar audio MP3',d:'El sonido del video, para escuchar',kind:'audio',fmt:'mp3',ext:'mp3',q:'high',suf:''},
+  m4a:{t:'Sacar audio M4A',d:'Audio AAC, buena calidad y liviano',kind:'audio',fmt:'m4a',ext:'m4a',q:'high',suf:''},
+  webm:{t:'Pasar a WebM',d:'Para web, formato abierto',kind:'video',fmt:'webm',ext:'webm',res:'orig',q:'high',suf:''}
+};
+const ABR={video:{orig:192e3,high:192e3,med:128e3,low:96e3},mp3:{high:320e3,med:192e3,low:128e3},m4a:{high:256e3,med:160e3,low:128e3}};
+const BPP={high:.11,med:.07,low:.04};
+let M=null,file=null,info=null,preset='mp4',conv=null,result=null,dl=null,wake=null,urls=[],busy=false;
+try{const p=localStorage.getItem('conv.preset');if(PRE[p])preset=p}catch{}
+
+const fmtB=b=>b>=1e9?(b/1e9).toFixed(2)+' GB':b>=1e6?(b/1e6).toFixed(1)+' MB':Math.max(1,Math.round(b/1e3))+' KB';
+const fmtT=s=>{s=Math.max(0,Math.round(s));const h=Math.floor(s/3600),m=Math.floor(s%3600/60),x=String(s%60).padStart(2,'0');return h?`${h}:${String(m).padStart(2,'0')}:${x}`:`${m}:${x}`};
+const parseT=v=>{v=v.trim().replace(',','.');if(!v)return null;if(!/^\d+(:\d{1,2}){0,2}(\.\d+)?$/.test(v))return NaN;return v.split(':').reduce((a,p)=>a*60+parseFloat(p),0)};
+const even=x=>Math.max(2,Math.round(x/2)*2);
+const show=(el,on)=>el.classList.toggle('hide',!on);
+const say=t=>{$('#msg').textContent=t;show($('#msg'),!!t)};
+
+const ready=(async()=>{if(!('VideoEncoder' in window))throw new Error('nowc');M=await import(MB);return M})();
+ready.then(()=>{$('#engine').textContent='Motor listo.';upd()}).catch(e=>{const el=$('#engine');el.classList.add('bad');el.textContent=e.message==='nowc'?'Este navegador no puede convertir video. Abrilo en Chrome actualizado.':'No pude cargar el motor de conversión. Revisá la conexión y recargá la página.'});
+const standalone=!window.claude;
+(async()=>{try{dl=await window.claude?.use?.('downloads')}catch{dl=null}})();
+if(standalone&&'serviceWorker' in navigator&&location.protocol==='https:')navigator.serviceWorker.register('sw.js').catch(()=>{});
+
+$('#presets').innerHTML=Object.entries(PRE).map(([k,p])=>`<button class="pre" data-k="${k}" aria-pressed="${k===preset}"><b>${p.t}</b><small>${p.d}</small></button>`).join('');
+$('#presets').addEventListener('click',e=>{const b=e.target.closest('.pre');if(!b||busy)return;setPreset(b.dataset.k)});
+function setPreset(k){preset=k;const p=PRE[k];try{localStorage.setItem('conv.preset',k)}catch{}
+  for(const b of document.querySelectorAll('.pre'))b.setAttribute('aria-pressed',b.dataset.k===k);
+  const audio=p.kind==='audio';show($('#resWrap'),!audio);show($('#muteWrap'),!audio);
+  $('#q').querySelector('[value=orig]').hidden=audio;
+  if(p.res)$('#res').value=p.res;$('#q').value=p.q;if(audio)$('#mute').checked=false;upd()}
+
+const clip=$('#clip');
+$('#file').addEventListener('change',e=>{const f=e.target.files[0];if(f)load(f)});
+clip.addEventListener('dragover',e=>{e.preventDefault();clip.classList.add('over')});
+clip.addEventListener('dragleave',()=>clip.classList.remove('over'));
+clip.addEventListener('drop',e=>{e.preventDefault();clip.classList.remove('over');const f=e.dataTransfer.files[0];if(f)load(f)});
+
+async function load(f){if(busy)return;file=f;info=null;say('');show($('#res2'),false);
+  urls.forEach(u=>URL.revokeObjectURL(u));urls=[];
+  const u=URL.createObjectURL(f);urls.push(u);$('#thumb').src=u+'#t=0.5';
+  $('#fname').textContent=f.name;$('#fmeta').textContent=fmtB(f.size)+' · leyendo…';
+  show($('#dropMsg'),false);show($('#loaded'),true);upd();
+  try{await ready;const input=new M.Input({source:new M.BlobSource(f),formats:M.ALL_FORMATS});
+    const [dur,vt,at]=await Promise.all([input.computeDuration(),input.getPrimaryVideoTrack(),input.getPrimaryAudioTrack()]);
+    let fps=30;if(vt){try{const st=await vt.computePacketStats(120);if(st.averagePacketRate>1)fps=Math.min(60,st.averagePacketRate)}catch{}}
+    info={dur,hasV:!!vt,hasA:!!at,w:vt?.displayWidth||0,h:vt?.displayHeight||0,vc:vt?.codec||null,ac:at?.codec||null,fps};
+    try{input.dispose?.()}catch{}
+    const bits=[fmtB(f.size),fmtT(dur)];if(vt)bits.push(`${info.w}×${info.h}`);if(info.vc)bits.push(info.vc.toUpperCase());if(info.ac)bits.push(info.ac.toUpperCase());if(!at)bits.push('sin audio');
+    $('#fmeta').innerHTML=bits.map(b=>`<span>${esc(b)}</span>`).join(' · ');
+    if(!vt&&PRE[preset].kind==='video')setPreset('mp3');
+  }catch(e){info=null;$('#fmeta').textContent=fmtB(f.size);say('No pude leer este archivo. Puede estar dañado o en un formato que el navegador no reconoce.')}
+  upd()}
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+function dims(){if(!info?.hasV)return null;let w=info.w,h=info.h;const r=$('#res').value;
+  if(r!=='orig'){const t=+r,s=Math.min(w,h);if(s>t){const k=t/s;w*=k;h*=k}}return{w:even(w),h:even(h)}}
+const vbr=(d,q)=>Math.min(40e6,Math.max(4e5,d.w*d.h*info.fps*BPP[q]));
+const abr=(p,q)=>(p.kind==='audio'?ABR[p.fmt]:ABR.video)[q]||192e3;
+function readT(m,s){const a=$(m).value.trim(),b=$(s).value.trim().replace(',','.');if(!a&&!b)return null;
+  if(!/^\d*$/.test(a)||!/^\d*(\.\d*)?$/.test(b))return NaN;return (+a||0)*60+(parseFloat(b)||0)}
+function trim(){const a=readT('#fromM','#fromS'),b=readT('#toM','#toS');
+  if(Number.isNaN(a)||Number.isNaN(b))return{err:'En el recorte poné solo números: minutos en una casilla y segundos en la otra.'};
+  if(info&&a!=null&&a>=info.dur)return{err:'El inicio del recorte es después del final del archivo.'};
+  if(a!=null&&b!=null&&b<=a)return{err:'El "hasta" tiene que ser después del "desde".'};
+  if(a==null&&b==null)return{};const t={};if(a)t.start=a;if(b!=null&&(!info||b<info.dur))t.end=b;return Object.keys(t).length?{t}:{}}
+
+function upd(){const p=PRE[preset],q=$('#q').value,est=$('#est'),tr=trim();
+  $('#go').disabled=!M||!file||!info||busy||!!tr.err;
+  show($('#volWrap'),!(p.kind==='video'&&$('#mute').checked)&&(!info||info.hasA));
+  if(!info){est.textContent='';return}
+  if(tr.err){est.innerHTML=`<span id="trimErr">${esc(tr.err)}</span>`;return}
+  const len=((tr.t?.end??info.dur)-(tr.t?.start??0));
+  if(p.kind==='audio'&&!info.hasA){est.textContent='Este archivo no tiene audio.';$('#go').disabled=true;return}
+  let br=0;
+  if(p.kind==='audio')br=abr(p,q);
+  else{const d=dims();if(q==='orig'&&$('#res').value==='orig'){est.textContent=`Resultado: ${fmtT(len)}, peso parecido al original.`;return}
+    br=(d?vbr(d,q==='orig'?'high':q):0)+($('#mute').checked||!info.hasA?0:abr(p,q))}
+  const d=dims();est.textContent=`Resultado: ${fmtT(len)}${d&&p.kind==='video'?`, ${d.w}×${d.h}`:''}, unos ${fmtB(br*len/8)}.`}
+for(const id of ['#res','#q','#mute'])$(id).addEventListener('change',upd);
+try{const v=localStorage.getItem('conv.vol');if(v&&$('#vol').querySelector(`[value="${CSS.escape(v)}"]`))$('#vol').value=v}catch{}
+$('#vol').addEventListener('change',()=>{try{localStorage.setItem('conv.vol',$('#vol').value)}catch{}});
+for(const id of ['#fromM','#fromS','#toM','#toS'])$(id).addEventListener('input',upd);
+
+const REASON={no_encodable_target_codec:'este aparato no puede codificar ese formato',cannot_copy:'no se puede copiar sin recomprimir',unknown_source_codec:'el formato original no se reconoce',undecodable_source_codec:'el aparato no puede decodificar el original'};
+$('#go').addEventListener('click',run);
+async function run(){if(busy||!file||!info)return;const p=PRE[preset],q=$('#q').value,tr=trim();if(tr.err)return;
+  busy=true;say('');show($('#res2'),false);upd();setRun(0,'Preparando…');show($('#run'),true);
+  let input;
+  try{await ready;
+    if(p.fmt==='mp3')await needMp3();
+    input=new M.Input({source:new M.BlobSource(file),formats:M.ALL_FORMATS});
+    const format=p.fmt==='mp3'?new M.Mp3OutputFormat():p.fmt==='webm'?new M.WebMOutputFormat():new M.Mp4OutputFormat({fastStart:'in-memory'});
+    const output=new M.Output({format,target:new M.BufferTarget()});
+    const video={},audio={};
+    if(p.kind==='audio')video.discard=true;
+    else{const d=dims(),changed=d&&(d.w!==info.w||d.h!==info.h);
+      if(changed){video.width=d.w;video.height=d.h;video.fit='contain'}
+      if(q!=='orig')video.bitrate=vbr(d||{w:info.w,h:info.h},q);
+      if(p.fmt==='mp4'&&info.hasV&&(changed||q!=='orig'||info.vc!=='avc')&&await M.canEncodeVideo('avc')){video.codec='avc';if(!video.bitrate)video.bitrate=vbr(d||{w:info.w,h:info.h},'high')}
+      if($('#mute').checked)audio.discard=true}
+    const vol=$('#vol').value;peak=0;
+    if(!audio.discard&&info.hasA){
+      if(q!=='orig'||p.kind==='audio')audio.bitrate=abr(p,q==='orig'?'high':q);
+      if(vol!=='0'){audio.process=limiter(vol==='safe'?1:10**(+vol/20));audio.bitrate=audio.bitrate||abr(p,'high')}
+      if((p.fmt==='mp4'||p.fmt==='m4a')&&(audio.bitrate||info.ac!=='aac')){audio.codec=await aacOrMp3();audio.bitrate=audio.bitrate||192e3}
+      if(p.fmt==='mp3')audio.codec='mp3'}
+    conv=await M.Conversion.init({input,output,video,audio,...(tr.t?{trim:tr.t}:{})});
+    const lost=(conv.discardedTracks||[]).filter(x=>x.reason!=='discarded_by_user');
+    if(!conv.isValid){throw{user:'No se puede hacer esta conversión'+(lost[0]?': '+(REASON[lost[0].reason]||lost[0].reason)+'.':'.')+' Probá con otra opción.'}}
+    try{wake=await navigator.wakeLock?.request('screen')}catch{wake=null}
+    const t0=performance.now();
+    conv.onProgress=v=>{const el=(performance.now()-t0)/1000;setRun(v,v>.02?`Faltan unos ${fmtT(el*(1-v)/v)}`:'Calculando tiempo…')};
+    await conv.execute();
+    const took=(performance.now()-t0)/1000;
+    const mime={mp4:'video/mp4',webm:'video/webm',mp3:'audio/mpeg',m4a:'audio/mp4'}[p.fmt];
+    const blob=new Blob([output.target.buffer],{type:mime});
+    result={blob,name:outName(p)};
+    let note=lost.filter(x=>x.track?.type==='audio').length?' El audio no se pudo pasar en este aparato.':'';
+    try{const oi=new M.Input({source:new M.BlobSource(blob),formats:M.ALL_FORMATS});const t=await oi.getPrimaryAudioTrack();
+      if(t)note+=` Audio: ${String(t.codec).toUpperCase()}${audio.codec||audio.bitrate?'':', copiado sin cambios del original'}.`;try{oi.dispose?.()}catch{}}catch{}
+    if(audio.process&&peak>0){const db=20*Math.log10(peak);note+=db>-0.3?` El original llegaba al máximo (${db.toFixed(1)} dB): el limitador lo dejó por debajo de −1 dB.`:` Picos del original: ${db.toFixed(1)} dB.`}
+    showResult(p,blob,took,note);
+  }catch(e){if(e instanceof (M?.ConversionCanceledError||class{})||e?.name==='ConversionCanceledError')say('Conversión cancelada.');
+    else say(e?.user||'Algo falló al convertir. Probá con calidad Media o tamaño 720p; si el archivo es muy grande, recortalo en partes.');
+  }finally{busy=false;conv=null;show($('#run'),false);try{await wake?.release()}catch{}wake=null;try{input?.dispose?.()}catch{}upd()}}
+
+async function needMp3(){if(!(await M.canEncodeAudio('mp3'))){setRun(0,'Cargando codificador MP3…');const x=await import(MP3);x.registerMp3Encoder()}}
+async function aacOrMp3(){if(await M.canEncodeAudio('aac'))return'aac';await needMp3();return'mp3'}
+let peak=0;const KNEE=.75,CEIL=.89;
+const lim=x=>{const a=Math.abs(x);return a<=KNEE?x:Math.sign(x)*(KNEE+(CEIL-KNEE)*Math.tanh((a-KNEE)/(CEIL-KNEE)))};
+function limiter(g){return s=>{const n=s.numberOfFrames,ch=s.numberOfChannels,buf=new Float32Array(n*ch);
+  for(let c=0;c<ch;c++){const v=buf.subarray(c*n,(c+1)*n);s.copyTo(v,{planeIndex:c,format:'f32-planar'});
+    for(let i=0;i<n;i++){const a=Math.abs(v[i]);if(a>peak)peak=a;v[i]=lim(v[i]*g)}}
+  return new M.AudioSample({data:buf,format:'f32-planar',numberOfChannels:ch,sampleRate:s.sampleRate,timestamp:s.timestamp})}}
+function setRun(v,t){const p=Math.round(v*100);$('#pct').textContent=p+'%';$('#fill').style.width=p+'%';$('#head').style.left=p+'%';$('#eta').textContent=t}
+$('#cancel').addEventListener('click',async()=>{try{await conv?.cancel()}catch{}});
+document.addEventListener('visibilitychange',()=>{if(busy&&!document.hidden)$('#runNote').textContent='Si apagás la pantalla o cambiás de app, la conversión se frena. Dejala a la vista.'});
+
+function outName(p){const base=file.name.replace(/\.[^.]+$/,'').replace(/[^\p{L}\p{N} ._-]+/gu,' ').trim()||'video';return `${base}${p.suf}.${p.ext}`}
+function showResult(p,blob,took,note){const u=URL.createObjectURL(blob);urls.push(u);
+  const el=document.createElement(p.kind==='audio'?'audio':'video');el.controls=true;el.playsInline=true;el.src=u;
+  $('#player').replaceChildren(el);
+  $('#resTitle').textContent='Listo: '+result.name;
+  $('#szIn').textContent=fmtB(file.size);$('#szOut').textContent=fmtB(blob.size);$('#took').textContent=fmtT(took);
+  const can=!!dl||standalone;show($('#save'),can);
+  let f=null;try{f=new File([blob],result.name,{type:blob.type});if(!(standalone&&navigator.canShare?.({files:[f]})))f=null}catch{f=null}
+  result.file=f;show($('#share'),!!f);
+  $('#saveNote').textContent=(can?'Revisalo en el reproductor y tocá Guardar.':'Desde esta vista no se puede guardar el archivo. Abrí el conversor desde claude.ai en Chrome para guardarlo.')+note;
+  show($('#res2'),true);$('#res2').scrollIntoView({behavior:'smooth',block:'start'})}
+
+const SAVE_ERR={declined:'No se guardó: cancelaste la descarga.',rate_limited:'Esperá un momento y tocá Guardar de nuevo.',too_large:'El archivo es muy pesado para guardarlo desde la app. Probá con calidad más baja, o abrí el conversor en Chrome.',host_unavailable:'La app de Claude en este aparato no puede guardar archivos. Abrí el conversor en Chrome y guardalo desde ahí.'};
+$('#share').addEventListener('click',async()=>{if(!result?.file)return;try{await navigator.share({files:[result.file],title:result.name})}catch(e){if(e?.name!=='AbortError')$('#saveNote').textContent='No se pudo compartir. Guardalo y mandalo desde la galería o Descargas.'}});
+$('#save').addEventListener('click',async()=>{if(!result)return;
+  if(!dl){if(!standalone)return;const a=document.createElement('a'),u=URL.createObjectURL(result.blob);a.href=u;a.download=result.name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),120000);
+    $('#saveNote').textContent='Listo: lo encontrás en Descargas.';return}
+  $('#saveNote').textContent='Guardando…';
+  try{await dl.save({filename:result.name,data:result.blob});$('#saveNote').textContent='Guardado. Lo encontrás en Descargas.'}
+  catch(e){$('#saveNote').textContent=SAVE_ERR[e?.code]||'No se pudo guardar desde esta vista. Abrí el conversor en Chrome.'}});
+$('#again').addEventListener('click',()=>{show($('#res2'),false);$('#file').value='';$('#file').click()});
+
+setPreset(preset);
+}
+</script>
+</body>
+</html>
