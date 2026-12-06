@@ -277,7 +277,7 @@ $('#list').addEventListener('click',async e=>{const b=e.target.closest('button[d
 /* ---------- cálculo ---------- */
 function dims(i){if(!i?.hasV)return null;let w=i.w,h=i.h;const r=$('#res').value;
   if(r!=='orig'){const t=+r,s=Math.min(w,h);if(s>t){const k=t/s;w*=k;h*=k}}return{w:even(w),h:even(h)}}
-const vbr=(i,d,q)=>Math.min(40e6,Math.max(4e5,d.w*d.h*i.fps*BPP[q]));
+const vbr=(i,d,q)=>Math.round(Math.min(40e6,Math.max(4e5,d.w*d.h*i.fps*BPP[q])));
 const abr=(p,q)=>(p.kind==='audio'?ABR[p.fmt]:ABR.video)[q]||192e3;
 function readT(m,s){const a=$(m).value.trim(),b=$(s).value.trim().replace(',','.');if(!a&&!b)return null;
   if(!/^\d*$/.test(a)||!/^\d*(\.\d*)?$/.test(b))return NaN;return (+a||0)*60+(parseFloat(b)||0)}
